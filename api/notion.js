@@ -6,7 +6,14 @@ module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
   if (req.method === "OPTIONS") return res.status(200).end();
 
-  const notion = new Client({ auth: process.env.NOTION_TOKEN });
+  const token = process.env.NOTION_TOKEN;
+  if (!token) return res.status(500).json({ error: "no token" });
+
+  const notion = new Client({ 
+    auth: token,
+    notionVersion: "2022-06-28"
+  });
+
   const { action, database_id, page_id, properties, sorts } = req.body || {};
 
   try {
@@ -14,6 +21,7 @@ module.exports = async (req, res) => {
       const response = await notion.databases.query({
         database_id,
         sorts: sorts || [],
+        page_size: 100,
       });
       return res.json({ results: response.results });
     }
@@ -33,10 +41,15 @@ module.exports = async (req, res) => {
       return res.json({ success: true, page_id: page.id });
     }
 
+    if (action === "search") {
+      const response = await notion.search({ query: "" });
+      return res.json({ results: response.results });
+    }
+
     return res.status(400).json({ error: "unknown action" });
   } catch (e) {
-    console.error(e);
-    return res.status(500).json({ error: e.message });
+    console.error("Notion error:", e.message, e.code);
+    return res.status(500).json({ error: e.message, code: e.code });
   }
 };
 
@@ -46,7 +59,7 @@ function buildProps(properties, isCreate = false) {
   const SELECT_KEYS = ["阶段", "状态", "情绪", "检验类型", "复习优先级"];
   const MULTISELECT_KEYS = ["主题标签", "发布平台"];
 
-  for (const [key, val] of Object.entries(properties)) {
+  for (const [key, val] of Object.entries(properties || {})) {
     if (val === null || val === undefined) continue;
     if (TITLE_KEYS.includes(key)) {
       props[key] = { title: [{ text: { content: String(val) } }] };
